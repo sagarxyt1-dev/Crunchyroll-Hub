@@ -89,7 +89,7 @@ This project includes `vercel.json` and bundles the Express API into `api/index.
    - `ADMIN_EMAIL` (optional Super Admin email override)
    - `ADMIN_PASSCODE` (recommended on Vercel so admin login works reliably across serverless cold starts)
    - `SESSION_SECRET` (random 32+ char string)
-4. After deploying, add your `*.vercel.app` domain in **Firebase Console → Authentication → Settings → Authorized domains** so Google Sign-In works on Vercel.
+4. After deploying, add `crunchyrollhub.vercel.app` in [Firebase Authentication → Settings → Authorized domains](https://console.firebase.google.com/project/gen-lang-client-0131846143/authentication/settings) so Google Sign-In works on `https://crunchyrollhub.vercel.app/`.
 
 > **Important note on storage:** On Vercel serverless functions, the filesystem is read-only except `/tmp`, so the SQLite backend automatically writes to `/tmp/crunchyroll_hub.sqlite`. Data in `/tmp` can reset on cold starts/redeploys—use **Firebase Firestore** (already connected) for permanent cloud storage, or host on a persistent Node.js server/container if you want persistent SQLite data.
 

@@ -38,6 +38,7 @@ export function AdminDashboard({
   const { notify } = useToast();
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
   const [checking, setChecking] = useState(true);
+  const [apiUnavailable, setApiUnavailable] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [envPasscodeConfigured, setEnvPasscodeConfigured] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -48,6 +49,7 @@ export function AdminDashboard({
       const status = await adminApi.get<{ needsSetup: boolean; envPasscodeConfigured: boolean }>(
         '/api/admin/auth/status'
       );
+      setApiUnavailable(false);
       setNeedsSetup(status.needsSetup);
       setEnvPasscodeConfigured(status.envPasscodeConfigured);
 
@@ -64,6 +66,7 @@ export function AdminDashboard({
       }
     } catch {
       setAdmin(null);
+      setApiUnavailable(true);
     } finally {
       setChecking(false);
     }
@@ -88,6 +91,33 @@ export function AdminDashboard({
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#08080A] text-sm text-[#9A9AA8]">
         Loading Admin Console...
+      </div>
+    );
+  }
+
+  if (!admin && apiUnavailable) {
+    return (
+      <div className="min-h-screen bg-[#08080A] text-[#F5F5F7]">
+        <header className="flex items-center justify-between border-b border-white/[0.07] bg-[#0B0B0F] px-5 py-4 md:px-8">
+          <div className="flex items-center gap-3">
+            <BrandLogo logoUrl={logoUrl} size={28} />
+            <div>
+              <div className="font-display text-sm font-semibold text-white">{siteName}</div>
+              <div className="text-[11px] text-[#FF8224]">Firebase Cloud Admin</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onExit}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white hover:bg-white/[0.08]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Return to Site
+          </button>
+        </header>
+        <main className="mx-auto w-full max-w-5xl p-5 md:p-8">
+          <AdminFirebasePanel />
+        </main>
       </div>
     );
   }

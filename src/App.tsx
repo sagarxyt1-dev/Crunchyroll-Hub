@@ -15,6 +15,7 @@ import {
   User,
 } from 'lucide-react';
 import { api, setUserAuth } from './lib/api';
+import { loadConfigFromFirestore } from './lib/fallbackConfig';
 import type { AppView, PublicConfigResponse, UserProfile } from './types';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthModal } from './components/AuthModal';
@@ -61,21 +62,39 @@ function AppShell() {
     return () => window.removeEventListener('popstate', handlePop);
   }, []);
 
-  const fetchConfig = useCallback(async () => {
-    try {
-      const data = await api.publicGet<PublicConfigResponse>('/api/public/config');
-      setConfig(data);
-      if (data.site.name) {
-        document.title = data.site.name;
-      }
-      if (data.site.faviconUrl) {
-        const link = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null;
-        if (link) link.href = data.site.faviconUrl;
-      }
-    } catch {
-      // Initial retry handled quietly
+  const applySiteMeta = useCallback((data: PublicConfigResponse) => {
+    setConfig(data);
+    if (data.site.name) {
+      document.title = data.site.name;
+    }
+    if (data.site.faviconUrl) {
+      const link = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null;
+      if (link) link.href = data.site.faviconUrl;
     }
   }, []);
+
+  const fetchConfig = useCallback(async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch('/api/public/config', {
+        method: 'GET',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'include',
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Config HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as PublicConfigResponse;
+      applySiteMeta(data);
+    } catch {
+      const fallback = await loadConfigFromFirestore();
+      applySiteMeta(fallback);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }, [applySiteMeta]);
 
   const fetchUser = useCallback(async () => {
     try {
