@@ -1,0 +1,499 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'shrijalfool6@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.isActive == true
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.isActive == true &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+      );
+    }
+
+    function isActiveUser() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBlocked == false;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidSettings(data) {
+      return data.keys().hasAll(['siteName', 'supportUsername', 'supportUrl', 'maintenanceMode', 'redeemSectionEnabled', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteName', 'siteTagline', 'logoUrl', 'faviconUrl', 'announcementBanner',
+          'supportUsername', 'supportUrl', 'maintenanceMode', 'maintenanceMessage',
+          'redeemSectionEnabled', 'generatorAnimationMs', 'defaultDailyLimit',
+          'dailyRewardBonusGens', 'dailyRewardPoints', 'referralBonusGens', 'referralPoints',
+          'lowStockThreshold', 'homepageSections', 'termsContent', 'privacyContent', 'updatedAt'
+        ])
+        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 80
+        && data.supportUsername is string && data.supportUsername.size() <= 64
+        && data.supportUrl is string && data.supportUrl.size() <= 300
+        && data.maintenanceMode is bool
+        && data.redeemSectionEnabled is bool
+        && isOptString(data, 'siteTagline', 240)
+        && isOptString(data, 'logoUrl', 500)
+        && isOptString(data, 'faviconUrl', 500)
+        && isOptString(data, 'announcementBanner', 400)
+        && isOptString(data, 'maintenanceMessage', 400)
+        && isOptString(data, 'termsContent', 10000)
+        && isOptString(data, 'privacyContent', 10000)
+        && (!('generatorAnimationMs' in data) || (data.generatorAnimationMs is number && data.generatorAnimationMs >= 800 && data.generatorAnimationMs <= 8000))
+        && (!('defaultDailyLimit' in data) || (data.defaultDailyLimit is number && data.defaultDailyLimit >= 0 && data.defaultDailyLimit <= 500))
+        && (!('dailyRewardBonusGens' in data) || (data.dailyRewardBonusGens is number && data.dailyRewardBonusGens >= 0 && data.dailyRewardBonusGens <= 50))
+        && (!('dailyRewardPoints' in data) || (data.dailyRewardPoints is number && data.dailyRewardPoints >= 0 && data.dailyRewardPoints <= 1000))
+        && (!('referralBonusGens' in data) || (data.referralBonusGens is number && data.referralBonusGens >= 0 && data.referralBonusGens <= 50))
+        && (!('referralPoints' in data) || (data.referralPoints is number && data.referralPoints >= 0 && data.referralPoints <= 1000))
+        && (!('lowStockThreshold' in data) || (data.lowStockThreshold is number && data.lowStockThreshold >= 1 && data.lowStockThreshold <= 1000))
+        && (!('homepageSections' in data) || (data.homepageSections is map && data.homepageSections.size() <= 10))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'slug', 'sortOrder', 'createdAt'])
+        && data.keys().hasOnly(['name', 'slug', 'description', 'sortOrder', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 60 && data.slug.matches('^[a-z0-9-]+$')
+        && isOptString(data, 'description', 240)
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'message', 'tone', 'isActive', 'createdAt'])
+        && data.keys().hasOnly(['title', 'message', 'tone', 'isActive', 'createdAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 800
+        && data.tone in ['info', 'promo', 'warning']
+        && data.isActive is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFaq(data) {
+      return data.keys().hasAll(['question', 'answer', 'sortOrder', 'isActive', 'createdAt'])
+        && data.keys().hasOnly(['question', 'answer', 'sortOrder', 'isActive', 'createdAt'])
+        && data.question is string && data.question.size() >= 1 && data.question.size() <= 240
+        && data.answer is string && data.answer.size() >= 1 && data.answer.size() <= 2000
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.isActive is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['uid', 'publicId', 'username', 'email', 'role', 'isActive', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'publicId', 'username', 'email', 'role', 'isActive', 'createdAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.publicId is string && data.publicId.size() >= 3 && data.publicId.size() <= 40
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 60
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.role in ['super_admin', 'manager', 'moderator']
+        && data.isActive is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'publicId', 'username', 'referralCode', 'bonusDailyLimit',
+          'dailyUsedCount', 'dailyResetDate', 'totalGenerations', 'totalRedemptions',
+          'streakDays', 'rewardPoints', 'isBlocked', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'publicId', 'username', 'referralCode', 'bonusDailyLimit',
+          'customDailyLimit', 'dailyUsedCount', 'dailyResetDate', 'totalGenerations',
+          'totalRedemptions', 'streakDays', 'lastDailyRewardDate', 'rewardPoints',
+          'isBlocked', 'blockedReason', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.publicId is string && data.publicId.size() >= 3 && data.publicId.size() <= 40
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 40
+        && data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24
+        && data.bonusDailyLimit is number && data.bonusDailyLimit >= 0 && data.bonusDailyLimit <= 500
+        && (!('customDailyLimit' in data) || (data.customDailyLimit is number && data.customDailyLimit >= 0 && data.customDailyLimit <= 1000))
+        && data.dailyUsedCount is number && data.dailyUsedCount >= 0 && data.dailyUsedCount <= 1000
+        && data.dailyResetDate is string && data.dailyResetDate.size() <= 16
+        && data.totalGenerations is number && data.totalGenerations >= 0
+        && data.totalRedemptions is number && data.totalRedemptions >= 0
+        && data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 36500
+        && isOptString(data, 'lastDailyRewardDate', 16)
+        && data.rewardPoints is number && data.rewardPoints >= 0
+        && data.isBlocked is bool
+        && isOptString(data, 'blockedReason', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['ownerId', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'photoUrl', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && isOptString(data, 'photoUrl', 600)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidReward(data) {
+      return data.keys().hasAll([
+          'publicId', 'title', 'categoryName', 'categorySlug', 'code',
+          'usageType', 'maxUses', 'usedCount', 'isEnabled', 'isDeleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'publicId', 'title', 'description', 'categoryId', 'categoryName', 'categorySlug',
+          'code', 'redeemInstructions', 'usageType', 'maxUses', 'usedCount',
+          'isEnabled', 'isDeleted', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.publicId is string && data.publicId.size() >= 3 && data.publicId.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isOptString(data, 'description', 500)
+        && isOptString(data, 'categoryId', 80)
+        && data.categoryName is string && data.categoryName.size() <= 80
+        && data.categorySlug is string && data.categorySlug.size() <= 80
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 300
+        && isOptString(data, 'redeemInstructions', 800)
+        && data.usageType in ['single_use', 'reusable']
+        && data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 100000
+        && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxUses
+        && data.isEnabled is bool
+        && data.isDeleted is bool
+        && isOptString(data, 'expiresAt', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRedeemCode(data) {
+      return data.keys().hasAll([
+          'publicId', 'title', 'code', 'usageType', 'maxClaims',
+          'claimCount', 'isEnabled', 'isDeleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'publicId', 'title', 'description', 'code', 'redeemInstructions',
+          'usageType', 'maxClaims', 'claimCount', 'isEnabled', 'isDeleted',
+          'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.publicId is string && data.publicId.size() >= 3 && data.publicId.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isOptString(data, 'description', 500)
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 120
+        && isOptString(data, 'redeemInstructions', 800)
+        && data.usageType in ['single_use', 'reusable']
+        && data.maxClaims is number && data.maxClaims >= 1 && data.maxClaims <= 100000
+        && data.claimCount is number && data.claimCount >= 0 && data.claimCount <= data.maxClaims
+        && data.isEnabled is bool
+        && data.isDeleted is bool
+        && isOptString(data, 'expiresAt', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGenerationRecord(data) {
+      return data.keys().hasAll(['ownerId', 'publicId', 'rewardId', 'rewardTitle', 'codeSnapshot', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'publicId', 'rewardId', 'rewardTitle', 'categoryName', 'codeSnapshot', 'redeemInstructions', 'createdAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.publicId is string && data.publicId.size() >= 3 && data.publicId.size() <= 40
+        && data.rewardId is string && isValidId(data.rewardId)
+        && data.rewardTitle is string && data.rewardTitle.size() >= 1 && data.rewardTitle.size() <= 120
+        && isOptString(data, 'categoryName', 80)
+        && data.codeSnapshot is string && data.codeSnapshot.size() >= 1 && data.codeSnapshot.size() <= 300
+        && isOptString(data, 'redeemInstructions', 800)
+        && data.createdAt == request.time;
+    }
+
+    function isValidRedemptionRecord(data) {
+      return data.keys().hasAll(['ownerId', 'publicId', 'redeemCodeId', 'title', 'codeSnapshot', 'usageType', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'publicId', 'redeemCodeId', 'title', 'codeSnapshot', 'usageType', 'createdAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.publicId is string && data.publicId.size() >= 3 && data.publicId.size() <= 40
+        && data.redeemCodeId is string && isValidId(data.redeemCodeId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.codeSnapshot is string && data.codeSnapshot.size() >= 1 && data.codeSnapshot.size() <= 120
+        && data.usageType in ['single_use', 'reusable']
+        && data.createdAt == request.time;
+    }
+
+    function isValidCopyRecord(data) {
+      return data.keys().hasAll(['ownerId', 'sourceType', 'label', 'codePreview', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'sourceType', 'label', 'codePreview', 'createdAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.sourceType in ['generation', 'redeem', 'referral']
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.codePreview is string && data.codePreview.size() >= 1 && data.codePreview.size() <= 80
+        && data.createdAt == request.time;
+    }
+
+    function isValidNotificationRecord(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'message', 'severity', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'message', 'severity', 'isRead', 'createdAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+        && data.severity in ['info', 'success', 'warning', 'error']
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorType', 'actorLabel', 'action', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorType', 'actorLabel', 'action', 'details', 'createdAt'])
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.actorType in ['admin', 'user']
+        && data.actorLabel is string && data.actorLabel.size() >= 1 && data.actorLabel.size() <= 120
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && isOptString(data, 'details', 500)
+        && data.createdAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Configuration Collections
+    // -------------------------------------------------------------------------
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    match /faqs/{faqId} {
+      allow get: if isValidId(faqId);
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create: if isAdmin() && isValidId(faqId) && isValidFaq(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(faqId) && isValidFaq(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(faqId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Admin RBAC Registry
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSuperAdmin() && isValidId(adminUid) && isValidAdminDoc(incoming()) && incoming().uid == adminUid && incoming().createdAt == request.time;
+      allow update: if isSuperAdmin() && isValidId(adminUid) && isValidAdminDoc(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSuperAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Users & Isolated Subcollections (PII Isolation)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == userId
+        && incoming().isBlocked == false
+        && !('customDailyLimit' in incoming())
+        && incoming().bonusDailyLimit == 0
+        && incoming().dailyUsedCount == 0
+        && incoming().totalGenerations == 0
+        && incoming().totalRedemptions == 0
+        && incoming().rewardPoints == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().publicId == existing().publicId
+        && incoming().referralCode == existing().referralCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(userId) && existing().isBlocked == false && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['username', 'updatedAt']) ||
+              (incoming().diff(existing()).affectedKeys().hasOnly(['bonusDailyLimit', 'streakDays', 'lastDailyRewardDate', 'rewardPoints', 'updatedAt'])
+                && incoming().bonusDailyLimit >= existing().bonusDailyLimit
+                && incoming().bonusDailyLimit <= existing().bonusDailyLimit + 5
+                && incoming().rewardPoints >= existing().rewardPoints
+                && incoming().rewardPoints <= existing().rewardPoints + 100
+                && incoming().lastDailyRewardDate != existing().lastDailyRewardDate) ||
+              (incoming().diff(existing()).affectedKeys().hasOnly(['dailyUsedCount', 'dailyResetDate', 'totalGenerations', 'updatedAt'])
+                && incoming().totalGenerations == existing().totalGenerations + 1) ||
+              (incoming().diff(existing()).affectedKeys().hasOnly(['totalRedemptions', 'updatedAt'])
+                && incoming().totalRedemptions == existing().totalRedemptions + 1)
+            )
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidId(userId);
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create, update: if isVerified() && isValidId(userId) && isValidId(docId)
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().ownerId == userId;
+        allow delete: if isSuperAdmin() && isValidId(userId) && isValidId(docId);
+      }
+
+      match /generations/{genId} {
+        allow get: if isValidId(userId) && isValidId(genId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(genId)
+          && isValidGenerationRecord(incoming())
+          && incoming().ownerId == userId
+          && exists(/databases/$(database)/documents/rewards/$(incoming().rewardId));
+        allow update, delete: if isAdmin() && isValidId(userId) && isValidId(genId);
+      }
+
+      match /redemptions/{redemptionId} {
+        allow get: if isValidId(userId) && isValidId(redemptionId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(redemptionId)
+          && isValidRedemptionRecord(incoming())
+          && incoming().ownerId == userId
+          && exists(/databases/$(database)/documents/redeemCodes/$(incoming().redeemCodeId));
+        allow update, delete: if isAdmin() && isValidId(userId) && isValidId(redemptionId);
+      }
+
+      match /copyHistory/{copyId} {
+        allow get: if isValidId(userId) && isValidId(copyId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(copyId)
+          && isValidCopyRecord(incoming())
+          && incoming().ownerId == userId;
+        allow update, delete: if isAdmin() && isValidId(userId) && isValidId(copyId);
+      }
+
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(notifId) && isValidNotificationRecord(incoming())
+          && (isAdmin() || (isOwner(userId) && incoming().ownerId == userId))
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(userId) && isValidId(notifId) && isValidNotificationRecord(incoming())
+          && (isAdmin() || (
+            isOwner(userId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+          ));
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(notifId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Rewards Inventory (Account Generator)
+    // -------------------------------------------------------------------------
+    match /rewards/{rewardId} {
+      allow get: if isValidId(rewardId) && (isAdmin() || (isActiveUser() && existing().isEnabled == true && existing().isDeleted == false));
+      allow list: if isAdmin() || (isActiveUser() && resource.data.isEnabled == true && resource.data.isDeleted == false);
+      allow create: if isAdmin() && isValidId(rewardId) && isValidReward(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(rewardId) && isValidReward(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isActiveUser()
+            && existing().isEnabled == true
+            && existing().isDeleted == false
+            && existing().usedCount < existing().maxUses
+            && incoming().usedCount == existing().usedCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(rewardId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Redeem Codes
+    // -------------------------------------------------------------------------
+    match /redeemCodes/{codeId} {
+      allow get: if isValidId(codeId) && (isAdmin() || (isActiveUser() && existing().isEnabled == true && existing().isDeleted == false));
+      allow list: if isAdmin() || (isActiveUser() && resource.data.isEnabled == true && resource.data.isDeleted == false);
+      allow create: if isAdmin() && isValidId(codeId) && isValidRedeemCode(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(codeId) && isValidRedeemCode(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isActiveUser()
+            && existing().isEnabled == true
+            && existing().isDeleted == false
+            && existing().claimCount < existing().maxClaims
+            && incoming().claimCount == existing().claimCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['claimCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Audit Activity Logs
+    // -------------------------------------------------------------------------
+    match /activityLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(logId) && isValidActivityLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && (incoming().actorType == 'user' || isAdmin());
+      allow update, delete: if false;
+    }
+  }
+}

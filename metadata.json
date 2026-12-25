@@ -1,0 +1,6 @@
+{
+  "name": "Crunchyroll Hub",
+  "description": "Premium reward code generator, promotional redeem platform, and secure SQLite-backed administration suite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

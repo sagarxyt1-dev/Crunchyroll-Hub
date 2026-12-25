@@ -1,0 +1,338 @@
+{
+  "entities": {
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global platform configuration editable only by administrators.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "siteTagline": { "type": "string", "maxLength": 240 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "faviconUrl": { "type": "string", "maxLength": 500 },
+        "announcementBanner": { "type": "string", "maxLength": 400 },
+        "supportUsername": { "type": "string", "maxLength": 64 },
+        "supportUrl": { "type": "string", "maxLength": 300 },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 400 },
+        "redeemSectionEnabled": { "type": "boolean" },
+        "generatorAnimationMs": { "type": "number" },
+        "defaultDailyLimit": { "type": "number" },
+        "dailyRewardBonusGens": { "type": "number" },
+        "dailyRewardPoints": { "type": "number" },
+        "referralBonusGens": { "type": "number" },
+        "referralPoints": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "homepageSections": { "type": "object" },
+        "termsContent": { "type": "string", "maxLength": 10000 },
+        "privacyContent": { "type": "string", "maxLength": 10000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "supportUsername", "supportUrl", "maintenanceMode", "redeemSectionEnabled", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Reward/account categories managed by admins.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 240 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "sortOrder", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Public platform announcements.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "tone": { "type": "string", "enum": ["info", "promo", "warning"] },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "tone", "isActive", "createdAt"]
+    },
+    "Faq": {
+      "title": "Faq",
+      "description": "Frequently asked questions displayed on the dashboard.",
+      "type": "object",
+      "properties": {
+        "question": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "answer": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["question", "answer", "sortOrder", "isActive", "createdAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Trusted administrator role document used by security rules.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "publicId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "role": { "type": "string", "enum": ["super_admin", "manager", "moderator"] },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "publicId", "username", "email", "role", "isActive", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII member profile and quota tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "publicId": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "bonusDailyLimit": { "type": "number" },
+        "customDailyLimit": { "type": "number" },
+        "dailyUsedCount": { "type": "number" },
+        "dailyResetDate": { "type": "string", "maxLength": 16 },
+        "totalGenerations": { "type": "number" },
+        "totalRedemptions": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "lastDailyRewardDate": { "type": "string", "maxLength": 16 },
+        "rewardPoints": { "type": "number" },
+        "isBlocked": { "type": "boolean" },
+        "blockedReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "publicId",
+        "username",
+        "referralCode",
+        "bonusDailyLimit",
+        "dailyUsedCount",
+        "dailyResetDate",
+        "totalGenerations",
+        "totalRedemptions",
+        "streakDays",
+        "rewardPoints",
+        "isBlocked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document containing email and avatar URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "updatedAt"]
+    },
+    "Reward": {
+      "title": "Reward",
+      "description": "Account/reward inventory item managed by admins.",
+      "type": "object",
+      "properties": {
+        "publicId": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "categoryId": { "type": "string", "maxLength": 80 },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "categorySlug": { "type": "string", "maxLength": 80 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "redeemInstructions": { "type": "string", "maxLength": 800 },
+        "usageType": { "type": "string", "enum": ["single_use", "reusable"] },
+        "maxUses": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "isEnabled": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "publicId",
+        "title",
+        "categoryName",
+        "categorySlug",
+        "code",
+        "usageType",
+        "maxUses",
+        "usedCount",
+        "isEnabled",
+        "isDeleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RedeemCode": {
+      "title": "RedeemCode",
+      "description": "Promotional redeem code managed by admins and redeemed by users.",
+      "type": "object",
+      "properties": {
+        "publicId": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "redeemInstructions": { "type": "string", "maxLength": 800 },
+        "usageType": { "type": "string", "enum": ["single_use", "reusable"] },
+        "maxClaims": { "type": "number" },
+        "claimCount": { "type": "number" },
+        "isEnabled": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "publicId",
+        "title",
+        "code",
+        "usageType",
+        "maxClaims",
+        "claimCount",
+        "isEnabled",
+        "isDeleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GenerationRecord": {
+      "title": "GenerationRecord",
+      "description": "User account/reward generation history entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "publicId": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "rewardId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "rewardTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "codeSnapshot": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "redeemInstructions": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "publicId", "rewardId", "rewardTitle", "codeSnapshot", "createdAt"]
+    },
+    "RedemptionRecord": {
+      "title": "RedemptionRecord",
+      "description": "User redeem code claim history entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "publicId": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "redeemCodeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "codeSnapshot": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "usageType": { "type": "string", "enum": ["single_use", "reusable"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "publicId", "redeemCodeId", "title", "codeSnapshot", "usageType", "createdAt"]
+    },
+    "CopyRecord": {
+      "title": "CopyRecord",
+      "description": "Clipboard copy audit entry for a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "sourceType": { "type": "string", "enum": ["generation", "redeem", "referral"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "codePreview": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sourceType", "label", "codePreview", "createdAt"]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "User notification item.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "severity": { "type": "string", "enum": ["info", "success", "warning", "error"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "message", "severity", "isRead", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Platform audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "actorType": { "type": "string", "enum": ["admin", "user"] },
+        "actorLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorType", "actorLabel", "action", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global platform configuration documents (public)."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Account/reward categories."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Public announcements managed by admins."
+    },
+    "/faqs/{faqId}": {
+      "schema": { "$ref": "#/entities/Faq" },
+      "description": "Public FAQ entries managed by admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Role-based administrator registry."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII user profiles and quotas."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII storage for user email and photo."
+    },
+    "/users/{userId}/generations/{genId}": {
+      "schema": { "$ref": "#/entities/GenerationRecord" },
+      "description": "User account generation history."
+    },
+    "/users/{userId}/redemptions/{redemptionId}": {
+      "schema": { "$ref": "#/entities/RedemptionRecord" },
+      "description": "User redeem code history."
+    },
+    "/users/{userId}/copyHistory/{copyId}": {
+      "schema": { "$ref": "#/entities/CopyRecord" },
+      "description": "User clipboard copy logs."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationRecord" },
+      "description": "User notifications."
+    },
+    "/rewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/Reward" },
+      "description": "Account/reward inventory items."
+    },
+    "/redeemCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/RedeemCode" },
+      "description": "Redeemable promotional codes."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Admin and user audit activity logs."
+    }
+  }
+}
