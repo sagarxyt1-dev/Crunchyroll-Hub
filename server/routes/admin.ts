@@ -21,10 +21,12 @@ import {
   generatePublicId,
   generateToken,
   getClientIp,
+  getEnvAdminConfig,
   hashPassword,
   hashToken,
   isExpiredDate,
   isSafeHttpOrRelativeUrl,
+  parseCookies,
   parseCsvLines,
   safeCompareStrings,
   sanitizeCsvCell,
@@ -73,20 +75,22 @@ function slugify(input: string): string {
 // -----------------------------------------------------------------------------
 
 router.get('/auth/status', (_req, res) => {
-  const envPasscodeSet = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+  const envCfg = getEnvAdminConfig();
   const adminCount = (db.prepare('SELECT COUNT(*) as c FROM admins').get() as { c: number }).c;
   res.json({
-    needsSetup: adminCount === 0 && !envPasscodeSet,
-    envPasscodeConfigured: envPasscodeSet,
+    needsSetup: adminCount === 0 && !envCfg.configured,
+    envPasscodeConfigured: envCfg.configured,
     hasAdmins: adminCount > 0,
+    databaseDriver: 'sqlite',
+    databaseConfigured: true,
   });
 });
 
 router.post('/auth/setup', adminAuthLimiter, (req, res) => {
-  const envPasscodeSet = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
-  if (envPasscodeSet) {
+  const envCfg = getEnvAdminConfig();
+  if (envCfg.configured) {
     res.status(403).json({
-      error: 'Administrator passcode is configured via server environment variables. Please sign in directly.',
+      error: 'Administrator credentials are configured via server environment variables. Please sign in directly.',
     });
     return;
   }
@@ -193,26 +197,30 @@ router.post('/auth/login', adminAuthLimiter, (req, res) => {
     return;
   }
 
-  const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-  const envEmail = (process.env.ADMIN_EMAIL?.trim() || 'admin@crunchyrollhub.local').toLowerCase();
+  const envCfg = getEnvAdminConfig();
 
   let authenticatedAdmin: AuthAdmin | null = null;
 
-  // Check environment-configured override first (per security rules)
-  if (envPasscode && safeCompareStrings(password, envPasscode)) {
-    const emailMatches = !identifier || identifier.toLowerCase() === envEmail || identifier.toLowerCase() === 'admin';
-    if (emailMatches) {
+  // Check environment-configured credentials first (ADMIN_PASSWORD / ADMIN_PASSCODE)
+  if (envCfg.configured && safeCompareStrings(password, envCfg.password)) {
+    const idLower = identifier.toLowerCase();
+    const matchesEnv =
+      !idLower ||
+      idLower === envCfg.username.toLowerCase() ||
+      idLower === envCfg.email ||
+      idLower === 'admin';
+    if (matchesEnv) {
       let existing = db
-        .prepare('SELECT * FROM admins WHERE lower(email) = ?')
-        .get(envEmail) as AuthAdmin | undefined;
+        .prepare('SELECT * FROM admins WHERE lower(email) = lower(?) OR lower(username) = lower(?)')
+        .get(envCfg.email, envCfg.username) as AuthAdmin | undefined;
       if (!existing) {
         const publicId = generatePublicId('ADM');
         const info = db
           .prepare(
             `INSERT INTO admins (public_id, username, email, password_hash, role, is_active, last_login_at)
-             VALUES (?, 'admin', ?, ?, 'super_admin', 1, datetime('now'))`
+             VALUES (?, ?, ?, ?, 'super_admin', 1, datetime('now'))`
           )
-          .run(publicId, envEmail, hashPassword(envPasscode));
+          .run(publicId, envCfg.username, envCfg.email, hashPassword(envCfg.password));
         existing = db.prepare('SELECT * FROM admins WHERE id = ?').get(Number(info.lastInsertRowid)) as AuthAdmin;
       } else {
         db.prepare("UPDATE admins SET is_active = 1, role = 'super_admin', last_login_at = datetime('now') WHERE id = ?").run(
@@ -274,9 +282,12 @@ router.post('/auth/login', adminAuthLimiter, (req, res) => {
 
 router.post('/auth/logout', (req, res) => {
   const authHeader = req.headers.authorization;
+  const cookies = parseCookies(req.headers.cookie);
   const raw =
     (typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null) ||
-    (typeof req.headers['x-admin-token'] === 'string' ? req.headers['x-admin-token'].trim() : null);
+    (typeof req.headers['x-admin-token'] === 'string' ? req.headers['x-admin-token'].trim() : null) ||
+    cookies[ADMIN_COOKIE_NAME] ||
+    null;
   if (raw) {
     db.prepare("DELETE FROM sessions WHERE token_hash = ? AND principal_type = 'admin'").run(hashToken(raw));
   }
@@ -292,6 +303,34 @@ router.get('/auth/me', (req, res) => {
     admin: serializeAdmin(req.admin!),
     csrfToken: req.adminSession!.csrf_token,
     expiresAt: req.adminSession!.expires_at,
+  });
+});
+
+router.get('/system/status', (_req, res) => {
+  const start = Date.now();
+  let dbConnected = false;
+  let dbError: string | null = null;
+  try {
+    db.prepare('SELECT 1').get();
+    dbConnected = true;
+  } catch (err) {
+    dbError = err instanceof Error ? err.message : 'Unable to reach SQLite database.';
+  }
+  const envCfg = getEnvAdminConfig();
+  res.json({
+    backendStatus: 'operational',
+    databaseDriver: 'sqlite',
+    databaseStatus: dbConnected ? 'connected' : 'error',
+    databaseLatencyMs: Date.now() - start,
+    databaseError: dbError,
+    authStatus: envCfg.configured ? 'env_provisioned' : 'db_managed',
+    environment: process.env.NODE_ENV || 'development',
+    envChecks: {
+      databaseUrlConfigured: false,
+      adminPasswordEnvConfigured: envCfg.configured,
+      sessionSecretConfigured: Boolean(process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16),
+    },
+    checkedAt: new Date().toISOString(),
   });
 });
 
@@ -407,12 +446,30 @@ router.get('/analytics', (_req, res) => {
     )
     .all();
 
+  const activeRewardRecords = (
+    db.prepare('SELECT COUNT(*) as c FROM rewards WHERE is_deleted = 0 AND is_enabled = 1').get() as { c: number }
+  ).c;
+  const disabledRewardRecords = (
+    db.prepare('SELECT COUNT(*) as c FROM rewards WHERE is_deleted = 0 AND is_enabled = 0').get() as { c: number }
+  ).c;
+  const recentAdminActions = db
+    .prepare(
+      `SELECT id, actor_type, actor_label, action, entity_type, entity_id, details, created_at
+       FROM activity_logs
+       WHERE actor_type = 'admin'
+       ORDER BY created_at DESC
+       LIMIT 12`
+    )
+    .all();
+
   res.json({
     totals: {
       totalUsers,
       blockedUsers,
       totalGenerations,
       totalRewardRecords,
+      activeRewardRecords,
+      disabledRewardRecords,
       totalRedemptions,
       activeInventory,
       dailyGenCount,
@@ -424,6 +481,7 @@ router.get('/analytics', (_req, res) => {
     activitySeries,
     categoryStats,
     recentActivity,
+    recentAdminActions,
     adminAlerts,
   });
 });
@@ -519,30 +577,38 @@ router.get('/rewards', (req, res) => {
     )
     .all() as Array<Record<string, unknown>>;
 
-  const filtered = rows
-    .map((r): Record<string, unknown> & { is_expired: boolean; is_depleted: boolean; remaining_uses: number } => {
-      const expired = isExpiredDate(r.expires_at as string | null);
-      const depleted = Number(r.used_count) >= Number(r.max_uses);
-      return {
-        ...r,
-        is_expired: expired,
-        is_depleted: depleted,
-        remaining_uses: Math.max(0, Number(r.max_uses) - Number(r.used_count)),
-      };
-    })
-    .filter((r) => {
-      if (status === 'available' && (!r.is_enabled || r.is_expired || r.is_depleted)) return false;
-      if (status === 'disabled' && Boolean(r.is_enabled)) return false;
-      if (status === 'depleted' && !r.is_depleted) return false;
-      if (status === 'expired' && !r.is_expired) return false;
-      if (q) {
-        const hay = `${String(r.title || '')} ${String(r.code || '')} ${String(r.category_name || '')} ${String(r.public_id || '')}`.toLowerCase();
-        return hay.includes(q);
-      }
-      return true;
-    });
+  const enriched = rows.map((r): Record<string, unknown> & { is_expired: boolean; is_depleted: boolean; remaining_uses: number } => {
+    const expired = isExpiredDate(r.expires_at as string | null);
+    const depleted = Number(r.used_count) >= Number(r.max_uses);
+    return {
+      ...r,
+      is_expired: expired,
+      is_depleted: depleted,
+      remaining_uses: Math.max(0, Number(r.max_uses) - Number(r.used_count)),
+    };
+  });
 
-  res.json({ rewards: filtered });
+  const stats = {
+    total: enriched.length,
+    active: enriched.filter((r) => Boolean(r.is_enabled) && !r.is_expired && !r.is_depleted).length,
+    disabled: enriched.filter((r) => !r.is_enabled).length,
+    depleted: enriched.filter((r) => r.is_depleted).length,
+    expired: enriched.filter((r) => r.is_expired).length,
+  };
+
+  const filtered = enriched.filter((r) => {
+    if (status === 'available' && (!r.is_enabled || r.is_expired || r.is_depleted)) return false;
+    if (status === 'disabled' && Boolean(r.is_enabled)) return false;
+    if (status === 'depleted' && !r.is_depleted) return false;
+    if (status === 'expired' && !r.is_expired) return false;
+    if (q) {
+      const hay = `${String(r.title || '')} ${String(r.code || '')} ${String(r.category_name || '')} ${String(r.public_id || '')}`.toLowerCase();
+      return hay.includes(q);
+    }
+    return true;
+  });
+
+  res.json({ rewards: filtered, stats });
 });
 
 router.post('/rewards', requireAdminRole(['super_admin', 'manager']), (req, res) => {
@@ -1398,6 +1464,104 @@ router.post('/notifications/broadcast', requireAdminRole(['super_admin', 'manage
     ipAddress: getClientIp(req),
   });
   res.status(201).json({ ok: true });
+});
+
+// -----------------------------------------------------------------------------
+// SECURITY: PASSWORD CHANGE, ACTIVE SESSIONS, LOGIN ATTEMPTS
+// -----------------------------------------------------------------------------
+
+router.post('/security/change-password', (req, res) => {
+  const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (!currentPassword || newPassword.length < 10 || newPassword.length > 128) {
+    res.status(400).json({ error: 'Provide your current password and a new password (10–128 characters).' });
+    return;
+  }
+
+  const row = db.prepare('SELECT password_hash FROM admins WHERE id = ?').get(req.admin!.id) as
+    | { password_hash: string }
+    | undefined;
+  const envCfg = getEnvAdminConfig();
+  const matchesDb = row ? verifyPassword(currentPassword, row.password_hash) : false;
+  const matchesEnv = envCfg.configured && safeCompareStrings(currentPassword, envCfg.password);
+  if (!matchesDb && !matchesEnv) {
+    res.status(401).json({ error: 'Current password is incorrect.' });
+    return;
+  }
+
+  db.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.admin!.id);
+  db.prepare("DELETE FROM sessions WHERE principal_type = 'admin' AND principal_id = ? AND id != ?").run(
+    req.admin!.id,
+    req.adminSession!.id
+  );
+  logActivity({
+    actorType: 'admin',
+    actorId: req.admin!.id,
+    actorLabel: req.admin!.username,
+    action: 'ADMIN_PASSWORD_CHANGED',
+    entityType: 'admin',
+    entityId: req.admin!.public_id,
+    details: 'Updated admin password hash and revoked other sessions',
+    ipAddress: getClientIp(req),
+  });
+
+  res.json({
+    ok: true,
+    envOverrideWarning: envCfg.configured
+      ? 'Note: ADMIN_PASSWORD/ADMIN_PASSCODE is set in environment variables and still overrides login until updated in your hosting dashboard.'
+      : null,
+  });
+});
+
+router.get('/security/sessions', (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT id, ip_address, user_agent, expires_at, created_at
+       FROM sessions
+       WHERE principal_type = 'admin' AND principal_id = ? AND datetime(expires_at) > datetime('now')
+       ORDER BY created_at DESC`
+    )
+    .all(req.admin!.id) as Array<{ id: number; ip_address: string | null; user_agent: string | null; expires_at: string; created_at: string }>;
+  res.json({
+    sessions: rows.map((s) => ({
+      ...s,
+      is_current: s.id === req.adminSession!.id,
+    })),
+  });
+});
+
+router.delete('/security/sessions/:id', (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  db.prepare("DELETE FROM sessions WHERE id = ? AND principal_type = 'admin' AND principal_id = ?").run(
+    id,
+    req.admin!.id
+  );
+  res.json({ ok: true });
+});
+
+router.post('/security/sessions/revoke-others', (req, res) => {
+  db.prepare("DELETE FROM sessions WHERE principal_type = 'admin' AND principal_id = ? AND id != ?").run(
+    req.admin!.id,
+    req.adminSession!.id
+  );
+  logActivity({
+    actorType: 'admin',
+    actorId: req.admin!.id,
+    actorLabel: req.admin!.username,
+    action: 'ADMIN_SESSIONS_REVOKED',
+    details: 'Revoked all other active admin sessions',
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true });
+});
+
+router.get('/security/attempts', (_req, res) => {
+  const rows = db
+    .prepare(
+      "SELECT id, identifier, ip_address, succeeded, created_at FROM login_attempts WHERE scope = 'admin' ORDER BY created_at DESC LIMIT 50"
+    )
+    .all();
+  res.json({ attempts: rows });
 });
 
 // -----------------------------------------------------------------------------

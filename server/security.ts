@@ -9,6 +9,60 @@ export function getSessionSecret(): string {
     : EPHEMERAL_SECRET;
 }
 
+export interface EnvAdminConfig {
+  configured: boolean;
+  username: string;
+  email: string;
+  password: string;
+}
+
+export function getEnvAdminConfig(): EnvAdminConfig {
+  const password = (process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSCODE || '').trim();
+  const username = (process.env.ADMIN_USERNAME || 'admin').trim();
+  const email = (process.env.ADMIN_EMAIL || 'admin@crunchyrollhub.local').trim().toLowerCase();
+  return {
+    configured: password.length > 0,
+    username,
+    email,
+    password,
+  };
+}
+
+export function isAllowedCorsOrigin(origin: string | undefined, hostHeader: string | undefined): boolean {
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    if (hostHeader && parsed.host === hostHeader) return true;
+    const allowed = new Set<string>([
+      'https://crunchyrollhub.vercel.app',
+    ]);
+    if (process.env.APP_URL) {
+      try {
+        allowed.add(new URL(process.env.APP_URL.trim()).origin);
+      } catch {
+        // Ignore malformed APP_URL
+      }
+    }
+    if (process.env.VERCEL_URL) {
+      allowed.add(`https://${process.env.VERCEL_URL.trim().replace(/^https?:\/\//, '')}`);
+    }
+    if (process.env.ALLOWED_ORIGINS) {
+      for (const item of process.env.ALLOWED_ORIGINS.split(',')) {
+        const trimmed = item.trim();
+        if (!trimmed) continue;
+        try {
+          allowed.add(new URL(trimmed).origin);
+        } catch {
+          // Ignore malformed entry
+        }
+      }
+    }
+    return allowed.has(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -241,14 +295,8 @@ export function verifySameOriginOrHeader(req: Request): boolean {
   const origin = req.headers.origin;
   const host = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0].trim() || req.headers.host;
 
-  if (typeof origin === 'string' && origin.length > 0 && host) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost === host) return true;
-      return false;
-    } catch {
-      return false;
-    }
+  if (typeof origin === 'string' && origin.length > 0) {
+    return isAllowedCorsOrigin(origin, host);
   }
 
   return xRequestedWith === 'XMLHttpRequest' || Boolean(req.headers.authorization);

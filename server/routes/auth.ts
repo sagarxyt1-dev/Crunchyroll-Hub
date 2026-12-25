@@ -16,6 +16,7 @@ import {
   hashPassword,
   hashToken,
   isExpiredDate,
+  parseCookies,
   setSessionCookie,
   todayDateString,
   verifyPassword,
@@ -251,9 +252,12 @@ router.post('/auth/login', authLimiter, (req, res) => {
 
 router.post('/auth/logout', (req, res) => {
   const authHeader = req.headers.authorization;
+  const cookies = parseCookies(req.headers.cookie);
   const raw =
     (typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null) ||
-    (typeof req.headers['x-user-token'] === 'string' ? req.headers['x-user-token'].trim() : null);
+    (typeof req.headers['x-user-token'] === 'string' ? req.headers['x-user-token'].trim() : null) ||
+    cookies[USER_COOKIE_NAME] ||
+    null;
   if (raw) {
     db.prepare("DELETE FROM sessions WHERE token_hash = ? AND principal_type = 'user'").run(hashToken(raw));
   }

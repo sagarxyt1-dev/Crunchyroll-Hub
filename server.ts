@@ -1,12 +1,13 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import app from './server/app.ts';
+import app, { bootReady } from './server/app.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
+  await bootReady;
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

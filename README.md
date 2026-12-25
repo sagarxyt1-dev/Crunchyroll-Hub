@@ -1,99 +1,68 @@
-# Crunchyroll Hub — Reward Generator & Admin Platform
+# Crunchyroll Hub — Secure Full-Stack Platform & Private Admin Console
 
-A full-stack reward code generator, promotional code redemption platform, and role-based administration console built with **React**, **TypeScript**, **Tailwind CSS**, **Express.js**, and **SQLite** (`better-sqlite3`).
+Full-stack Crunchyroll Hub web application built with **React 19**, **TypeScript**, **Tailwind CSS v4**, **Express.js**, **PostgreSQL (`pg`)** for production/Vercel deployments, and optional **Firebase Firestore** sync.
 
-## Architecture
+## Security Architecture
 
-- **Frontend**: React 19 + Vite + Framer Motion + Recharts + Tailwind CSS v4.
-- **Backend**: Express.js (`server.ts`) serving both REST APIs under `/api/*` and the Vite application.
-- **Database**: SQLite with WAL mode, foreign keys, automatic schema creation on startup, and zero fake/demo reward codes.
-- **Security**:
-  - Salted `crypto.scrypt` password hashing with timing-safe verification.
-  - Session tokens stored exclusively as SHA-256 hashes in SQLite with expiration.
-  - `HttpOnly` cookies (`SameSite=None; Secure; Partitioned` over HTTPS) paired with in-memory `Authorization: Bearer` and per-session CSRF token checks.
-  - Origin verification, sliding-window rate limiting, and brute-force admin login lockout (5 failed attempts / 15 min).
-  - Parameterized SQL queries across all endpoints and CSV formula-injection neutralization on exports.
-  - Single-use reward and promotional codes are never exposed in public API responses.
+- **Private Admin Route (`/admin`)**: All public admin links have been removed from the homepage sidebar and footer. Accessing `/admin` requires server-side authentication.
+- **Password Security**: Salted `crypto.scrypt` password hashing with timing-safe verification (`crypto.timingSafeEqual`). No hardcoded credentials and no public admin registration.
+- **Session & Cookie Security**:
+  - Session tokens stored exclusively as SHA-256 hashes in the database with automatic expiration (12h admin / 7d user).
+  - `HttpOnly` cookies (`SameSite=None; Secure; Partitioned` over HTTPS) paired with per-session CSRF token validation on all mutations.
+  - Cookie-based and Bearer-token logout both revoke the session server-side in the database.
+- **Brute-Force & Abuse Protection**: Sliding-window rate limiting across `/api/*` and automatic 15-minute IP lockout after 5 failed admin login attempts.
+- **Strict CORS Policy**: Credentialed requests are restricted to an explicit allowlist (`request host`, `https://crunchyrollhub.vercel.app`, `APP_URL`, `VERCEL_URL`, and `ALLOWED_ORIGINS`) — never `*`.
+- **Database Security**: Parameterized SQL queries everywhere, atomic transactions (`SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL), and CSV formula-injection protection on exports.
 
-## Project Structure
+## Database Modes
 
-```
-├── server.ts                  # Express server entry point
-├── server/
-│   ├── db.ts                  # SQLite schema, initialization, audit logging
-│   ├── security.ts            # Hashing, tokens, CSRF, CSV & URL validation
-│   ├── middleware.ts          # Session auth, RBAC, rate limiting
-│   └── routes/
-│       ├── public.ts          # Public config, health, stats, announcements, FAQs
-│       ├── auth.ts            # User auth, profile, daily rewards, referrals, history
-│       ├── generator.ts       # Transactional rolling reward generator
-│       ├── redeem.ts          # Promotional redeem codes & atomic claiming
-│       └── admin.ts           # Protected Admin API (inventory, users, analytics, backup)
-└── src/
-    ├── App.tsx                # SPA shell with desktop sidebar & mobile bottom nav
-    ├── types.ts               # Shared TypeScript interfaces
-    ├── lib/api.ts             # Typed API client (in-memory tokens)
-    └── components/
-        ├── GeneratorView.tsx  # Rolling generator chamber
-        ├── RedeemView.tsx     # Promotional redeem page
-        ├── UserPages.tsx      # Home, History, Profile, Referrals, Legal
-        ├── AdminDashboard.tsx # Dedicated admin console shell
-        └── admin/             # AdminAuthGate, Overview, Inventory, Redeem, Users, System
-```
+- **Production / Vercel (`DATABASE_URL` set)**: Uses managed **PostgreSQL** (Neon or Supabase PostgreSQL) via `pg.Pool` (`server/vercelApp.ts` bundled to `api/index.js` — zero SQLite dependency and zero filesystem writes on Vercel). Tables and default settings (`@ruhiiiii00` support) initialize automatically on first request.
+- **Vercel without `DATABASE_URL`**: Returns a clean HTTP `503` JSON response explaining that `DATABASE_URL` must be configured instead of writing ephemeral SQLite files.
+- **Local Development (`DATABASE_URL` unset, non-Vercel)**: Uses local SQLite (`./data/crunchyroll_hub.sqlite`) automatically.
 
-## Installation & Setup
+## Required Vercel Environment Variables
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
+In **Vercel → Project Settings → Environment Variables**, configure:
 
-2. (Optional) Copy `.env.example` to `.env` and configure:
-   - `DATABASE_PATH` — Custom SQLite database file path (defaults to `./data/crunchyroll_hub.sqlite`).
-   - `ADMIN_EMAIL` / `ADMIN_PASSCODE` — Optional environment-configured Super Admin login override.
-   - `SESSION_SECRET` — Optional session secret (uses secure random memory secret if omitted).
+1. `DATABASE_URL` — Connection string from **Neon** (`https://neon.tech`) or **Supabase PostgreSQL** (`https://supabase.com`).
+2. `ADMIN_USERNAME` — Owner admin username (e.g., `owner`).
+3. `ADMIN_EMAIL` — Owner admin email address.
+4. `ADMIN_PASSWORD` — Strong unique admin password (12+ chars).
+5. `SESSION_SECRET` — Random 32+ character secret string.
+6. `ALLOWED_ORIGINS` — `https://crunchyrollhub.vercel.app` (add custom domains comma-separated).
+7. `APP_URL` — `https://crunchyrollhub.vercel.app`.
 
-3. Run in development:
-   ```bash
-   npm run dev
-   ```
-   The SQLite database and tables initialize automatically on first boot at `./data/crunchyroll_hub.sqlite`.
-
-4. Build and run in production:
-   ```bash
-   npm run build
-   NODE_ENV=production npm start
-   ```
-
-## First-Run Admin Setup
-
-If `ADMIN_PASSCODE` is not set in environment variables and no administrator account exists yet, navigating to **`/admin`** displays a one-time **Initialize Admin Account** setup screen where you create the initial `super_admin` credentials. Once claimed, the setup endpoint locks permanently.
-
-Before sharing or deploying publicly, either claim the initial admin account or set `ADMIN_PASSCODE` in your server environment secrets.
-
-## Firebase Firestore & Google Auth
-
-The application is also connected to a provisioned **Firebase Firestore** database (`gen-lang-client-0131846143` / database ID `ai-studio-crunchyrollhub-3e87200d-1d65-44c4-ac9e-e47659c34540`) configured in `/firebase-applet-config.json` with deployed security rules in `/firestore.rules`.
-
-- Members can link their Google account from **Sign In** or **Profile → Firebase Cloud Sync**.
-- Administrators can open **`/admin` → Firebase** to sign in with the verified admin Google account, inspect live Firestore collection counts, and sync default platform settings (`@ruhiiiii00` Telegram support) and categories in one click.
-- Client-side Firestore operates with security rules (`firestore.rules`); review and harden rules as needed before sharing broadly.
+Then redeploy on Vercel.
 
 ## Deploy to Vercel
 
-This project includes `vercel.json` and bundles the Express API into `api/index.js` during `npm run build`:
-
 1. Push this repository to GitHub and import it in **Vercel**.
-2. Keep the default build settings (`npm run build`, output directory `dist`).
-3. Add optional environment variables in **Vercel → Settings → Environment Variables**:
-   - `ADMIN_EMAIL` (optional Super Admin email override)
-   - `ADMIN_PASSCODE` (recommended on Vercel so admin login works reliably across serverless cold starts)
-   - `SESSION_SECRET` (random 32+ char string)
-4. After deploying, add `crunchyrollhub.vercel.app` in [Firebase Authentication → Settings → Authorized domains](https://console.firebase.google.com/project/gen-lang-client-0131846143/authentication/settings) so Google Sign-In works on `https://crunchyrollhub.vercel.app/`.
+2. Keep build command `npm run build`, install command `npm install`, output directory `dist`.
+3. Add the required Environment Variables listed above.
+4. Trigger a deploy and visit `https://crunchyrollhub.vercel.app/admin` to sign in with your configured `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+5. For Google Sign-In, add `crunchyrollhub.vercel.app` under [Firebase Authentication → Settings → Authorized domains](https://console.firebase.google.com/project/gen-lang-client-0131846143/authentication/settings).
 
-> **Important note on storage:** On Vercel serverless functions, the filesystem is read-only except `/tmp`, so the SQLite backend automatically writes to `/tmp/crunchyroll_hub.sqlite`. Data in `/tmp` can reset on cold starts/redeploys—use **Firebase Firestore** (already connected) for permanent cloud storage, or host on a persistent Node.js server/container if you want persistent SQLite data.
+## Admin Dashboard Sections
+
+Navigate directly to `/admin` (no public links):
+1. **Overview** — Total/active/disabled records, total users, Database status, Backend status, Authentication status, recent admin actions, and recent activity.
+2. **Inventory** — Add, edit, delete, search, filter, toggle status, bulk add, import/export CSV, manage categories, inventory stats strip, and Promo Redeem Codes tab.
+3. **Users** — Search members, inspect activity, suspend/unsuspend accounts, customize daily limits.
+4. **Analytics** — 14-day activity chart, category utilization chart, 24h/7d/30d metrics.
+5. **Activity Logs** — Filterable audit trail (admin/user/system) and server error logs.
+6. **Settings** — Branding, Telegram support (`@ruhiiiii00`), maintenance mode, daily limits, announcements, FAQs, broadcast notifications.
+7. **Security** — Change admin password, view & revoke active sessions, login attempts audit, RBAC admin accounts, backup/restore, optional Firebase sync.
+8. **Logout** — Revokes session in DB and clears HttpOnly cookie.
+
+## Local Development
+
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
 
 ## Verification
 
 - Type-check: `npm run lint`
-- Production bundle: `npm run build`
+- Production build (Vite + `server.js` + pure PostgreSQL `api/index.js`): `npm run build`

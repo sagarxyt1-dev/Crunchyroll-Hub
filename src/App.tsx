@@ -10,7 +10,6 @@ import {
   History,
   Home,
   LogOut,
-  Shield,
   Ticket,
   User,
 } from 'lucide-react';
@@ -238,14 +237,6 @@ function AppShell() {
               Sign In / Register
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => navigate('admin')}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#6E6E7C] transition-colors hover:bg-white/[0.04] hover:text-[#C4C4D2]"
-          >
-            <Shield className="h-3.5 w-3.5" />
-            Admin Console
-          </button>
         </div>
       </aside>
 
@@ -397,9 +388,6 @@ function AppShell() {
             </button>
             <button type="button" onClick={() => navigate('privacy')} className="hover:text-white">
               Privacy
-            </button>
-            <button type="button" onClick={() => navigate('admin')} className="hover:text-white">
-              Admin
             </button>
           </div>
         </footer>
