@@ -4,8 +4,11 @@ import path from 'path';
 import { isExpiredDate } from './security.ts';
 
 const configuredPath = process.env.DATABASE_PATH?.trim();
+const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 const DB_PATH = configuredPath
   ? path.resolve(configuredPath)
+  : isVercel
+  ? path.join('/tmp', 'crunchyroll_hub.sqlite')
   : path.resolve(process.cwd(), 'data', 'crunchyroll_hub.sqlite');
 
 const dbDir = path.dirname(DB_PATH);

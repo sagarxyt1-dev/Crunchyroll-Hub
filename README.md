@@ -79,6 +79,20 @@ The application is also connected to a provisioned **Firebase Firestore** databa
 - Administrators can open **`/admin` → Firebase** to sign in with the verified admin Google account, inspect live Firestore collection counts, and sync default platform settings (`@ruhiiiii00` Telegram support) and categories in one click.
 - Client-side Firestore operates with security rules (`firestore.rules`); review and harden rules as needed before sharing broadly.
 
+## Deploy to Vercel
+
+This project includes `vercel.json` and bundles the Express API into `api/index.js` during `npm run build`:
+
+1. Push this repository to GitHub and import it in **Vercel**.
+2. Keep the default build settings (`npm run build`, output directory `dist`).
+3. Add optional environment variables in **Vercel → Settings → Environment Variables**:
+   - `ADMIN_EMAIL` (optional Super Admin email override)
+   - `ADMIN_PASSCODE` (recommended on Vercel so admin login works reliably across serverless cold starts)
+   - `SESSION_SECRET` (random 32+ char string)
+4. After deploying, add your `*.vercel.app` domain in **Firebase Console → Authentication → Settings → Authorized domains** so Google Sign-In works on Vercel.
+
+> **Important note on storage:** On Vercel serverless functions, the filesystem is read-only except `/tmp`, so the SQLite backend automatically writes to `/tmp/crunchyroll_hub.sqlite`. Data in `/tmp` can reset on cold starts/redeploys—use **Firebase Firestore** (already connected) for permanent cloud storage, or host on a persistent Node.js server/container if you want persistent SQLite data.
+
 ## Verification
 
 - Type-check: `npm run lint`
